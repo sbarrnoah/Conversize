@@ -1,0 +1,6 @@
+{
+  "name": "Conversize",
+  "description": "A high-fidelity, secure messaging platform featuring end-to-end encryption, real-time sync, group chats, and community discovery.",
+  "requestFramePermissions": ["camera", "microphone", "notifications"],
+  "majorCapabilities": []
+}

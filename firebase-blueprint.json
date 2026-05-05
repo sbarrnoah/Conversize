@@ -1,0 +1,101 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Represents a user in the application.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "email": { "type": "string" },
+        "status": { "type": "string" },
+        "publicKey": { "type": "string", "description": "The user's E2EE public key." },
+        "contacts": { "type": "array", "items": { "type": "string" } },
+        "blockedUsers": { "type": "array", "items": { "type": "string" } },
+        "lastSeen": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email"]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "A conversation between two or more users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "enum": ["direct", "group"] },
+        "participants": { "type": "array", "items": { "type": "string" } },
+        "admins": { "type": "array", "items": { "type": "string" } },
+        "title": { "type": "string" },
+        "groupImage": { "type": "string" },
+        "lastMessage": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "participants"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "An encrypted message within a chat.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "chatId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "encryptedContent": { "type": "string" },
+        "encryptionIv": { "type": "string" },
+        "type": { "type": "string", "enum": ["text", "photo", "call", "system"] },
+        "fileURL": { "type": "string" },
+        "reactions": { "type": "object", "description": "Map of emoji to list of userIds." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chatId", "senderId", "encryptedContent", "encryptionIv", "type", "createdAt"]
+    },
+    "Status": {
+      "title": "Status Update",
+      "description": "A temporary status update shared by a user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "content": { "type": "string" },
+        "photoURL": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "Discovery": {
+        "title": "Discovery Feed",
+        "description": "Public communities and profiles for the feed.",
+        "type": "object",
+        "properties": {
+            "title": { "type": "string" },
+            "description": { "type": "string" },
+            "imageURL": { "type": "string" },
+            "type": { "type": "string", "enum": ["profile", "community"] },
+            "targetId": { "type": "string" }
+        },
+        "required": ["title", "type", "targetId"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles."
+    },
+    "/chats/{chatId}": {
+      "schema": "Chat",
+      "description": "Conversation metadata."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Individual E2EE messages."
+    },
+    "/statuses/{statusId}": {
+      "schema": "Status",
+      "description": "User status updates."
+    },
+    "/discovery/{discoveryId}": {
+        "schema": "Discovery",
+        "description": "Public feed items."
+    }
+  }
+}

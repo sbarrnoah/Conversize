@@ -1,0 +1,96 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() { return request.auth != null; }
+    function isVerified() { return isSignedIn() && request.auth.token.email_verified == true; }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    // User Profile Rules
+    function isValidUser(user) {
+      return user.keys().hasAll(['uid', 'displayName', 'email'])
+        && user.uid is string && user.uid.size() <= 128
+        && user.displayName is string && user.displayName.size() <= 100
+        && user.email is string && user.email.size() <= 128
+        && (user.publicKey == null || user.publicKey is map)
+        && (user.status == null || (user.status is string && user.status.size() <= 200))
+        && (user.contacts == null || (user.contacts is list && user.contacts.size() <= 500))
+        && (user.blockedUsers == null || (user.blockedUsers is list && user.blockedUsers.size() <= 1000));
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn();
+      allow list: if isSignedIn(); // Privacy: we allow listing for discovery but could filter more
+      allow create: if isOwner(userId) && isValidUser(incoming());
+      allow update: if isOwner(userId) && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'status', 'publicKey', 'contacts', 'blockedUsers', 'lastSeen']));
+    }
+
+    // Chat Rules
+    function isValidChat(chat) {
+      return chat.keys().hasAll(['type', 'participants'])
+        && chat.type in ['direct', 'group']
+        && chat.participants is list && chat.participants.size() >= 2 && chat.participants.size() <= 100
+        && (chat.title == null || (chat.title is string && chat.title.size() <= 100))
+        && (chat.admins == null || (chat.admins is list && chat.admins.size() <= 20));
+    }
+
+    function isChatMember(chatData) {
+      return isSignedIn() && request.auth.uid in chatData.participants;
+    }
+
+    match /chats/{chatId} {
+      allow get: if isChatMember(existing());
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+      allow create: if isSignedIn() && isValidChat(incoming()) && request.auth.uid in incoming().participants;
+      allow update: if isChatMember(existing()) && isValidChat(incoming())
+        && incoming().participants.hasAll(existing().participants) // Cannot remove others easily without admin
+        && (
+          // Action: Rename group (if admin or group member)
+          (incoming().diff(existing()).affectedKeys().hasOnly(['title', 'groupImage', 'lastMessage'])) ||
+          // Action: Add members
+          (incoming().diff(existing()).affectedKeys().hasOnly(['participants']))
+        );
+      allow delete: if isChatMember(existing()) && (existing().type == 'group' && request.auth.uid in existing().admins);
+
+      match /messages/{messageId} {
+        function isValidMessage(msg) {
+          return msg.keys().hasAll(['chatId', 'senderId', 'encryptedContent', 'encryptionIv', 'type', 'createdAt'])
+            && msg.chatId == chatId
+            && msg.senderId == request.auth.uid
+            && msg.encryptedContent is string && msg.encryptedContent.size() <= 50000
+            && msg.type in ['text', 'photo', 'call', 'system']
+            && msg.createdAt == request.time;
+        }
+
+        allow list: if isChatMember(get(/databases/$(database)/documents/chats/$(chatId)).data);
+        allow get: if isChatMember(get(/databases/$(database)/documents/chats/$(chatId)).data);
+        allow create: if isChatMember(get(/databases/$(database)/documents/chats/$(chatId)).data) && isValidMessage(incoming());
+        allow update: if isChatMember(get(/databases/$(database)/documents/chats/$(chatId)).data)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['reactions']);
+      }
+    }
+
+    // Status Updates
+    match /statuses/{statusId} {
+      allow read: if isSignedIn(); // Simple broadcast model for statuses
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid && incoming().createdAt == request.time;
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // Discovery Feed (Server-init or selective write)
+    match /discovery/{id} {
+      allow read: if isSignedIn();
+      allow write: if false; // Only manageable via admin console or trusted script
+    }
+  }
+}
